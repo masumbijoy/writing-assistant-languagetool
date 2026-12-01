@@ -19,6 +19,7 @@ const STYLES = [
 ];
 
 let text = '', base = null, busy = false;
+let needsDownload = false; // true only when availability() said the model is not on this computer yet
 
 function show(result) {
   $('opts').replaceChildren(...STYLES.map(([key, title]) => {
@@ -39,6 +40,9 @@ async function getSession(fromClick) {
     initialPrompts: [{ role: 'system', content: SYSTEM }],
     monitor(m) {
       m.addEventListener('downloadprogress', e => {
+        // Chrome always reports 0%…100% while it loads the model, even when it is already downloaded;
+        // only show it as a download when the model really is missing
+        if (!needsDownload) return;
         $('bar').hidden = false; $('bar').value = e.loaded;
         log('Downloading Gemini Nano… ' + Math.round(e.loaded * 100) + '% (only the first time)');
       });
@@ -86,6 +90,7 @@ async function start() {
   try { a = await LanguageModel.availability(LANG); } catch (_) { a = 'unavailable'; }
   if (a === 'unavailable') return log("Gemini Nano can't run on this device (it needs about 22 GB free disk space and 16 GB memory).");
   if (a === 'available') return run(false);
+  needsDownload = true;
   // downloadable / downloading: Chrome only starts the download from a click inside this card
   $('dlRow').hidden = false;
   log(a === 'downloading' ? 'Gemini Nano is still downloading. Press the button to continue.'
