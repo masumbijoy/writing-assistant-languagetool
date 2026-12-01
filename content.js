@@ -12,7 +12,7 @@
   });
 
   let active = null, timer = null, matches = [], seq = 0, applying = false, busy = false, status = '';
-  let host, root, badge, panel, layer, pop, mic, rafId = 0, wd = null, voiceState = '', rec = null;
+  let host, root, badge, panel, layer, pop, mic, rpBtn, rafId = 0, wd = null, voiceState = '', rec = null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
   const isPlain = el => el.tagName === 'TEXTAREA' || el.tagName === 'INPUT';
@@ -255,6 +255,7 @@
       .ul{position:fixed;border-bottom:2px solid;background:rgba(220,38,38,.08);pointer-events:none}
       .badge{position:fixed;display:flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 7px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;background:#16a34a;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);user-select:none;max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
       .badge.issues{background:#dc2626}.badge.busy{background:#6b7280}.badge.warn{background:#d97706}
+      .rp{position:fixed;display:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#7c3aed;color:#fff;font-size:12px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);user-select:none}
       .mic{position:fixed;display:none;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#2563eb;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);user-select:none}
       .mic.on{background:#dc2626;animation:pulse 1s infinite}.mic.busy{background:#6b7280}
       @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(220,38,38,.6)}50%{box-shadow:0 0 0 6px rgba(220,38,38,0)}}
@@ -270,16 +271,17 @@
       .fix{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:12px}
       .item{padding:8px 10px;border-bottom:1px solid #f3f4f6}.old{text-decoration:line-through;color:#dc2626;margin-right:6px}
       .ok{padding:14px;text-align:center;color:#16a34a}
-    </style><div id="layer"></div><div class="badge" id="b"></div><div class="mic" id="mic"></div><div class="box panel" id="p" hidden></div><div class="box pop" id="pop" hidden></div>`;
+    </style><div id="layer"></div><div class="badge" id="b"></div><div class="rp" id="rp" title="Rephrase with Gemini Nano">✨</div><div class="mic" id="mic"></div><div class="box panel" id="p" hidden></div><div class="box pop" id="pop" hidden></div>`;
     layer = root.getElementById('layer'); badge = root.getElementById('b'); panel = root.getElementById('p'); pop = root.getElementById('pop');
-    mic = root.getElementById('mic');
+    mic = root.getElementById('mic'); rpBtn = root.getElementById('rp');
+    rpBtn.addEventListener('click', () => openRephrase());
     mic.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
     mic.addEventListener('click', () => toggleMic());
-    for (const el of [badge, panel, pop, mic]) el.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+    for (const el of [badge, panel, pop, mic, rpBtn]) el.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
     badge.addEventListener('click', () => { closePop(); panel.hidden = !panel.hidden; render(); });
     document.documentElement.appendChild(host);
   }
-  function hideUI() { if (host) { layer.innerHTML = ''; badge.style.display = 'none'; mic.style.display = 'none'; panel.hidden = true; pop.hidden = true; } }
+  function hideUI() { if (host) { layer.innerHTML = ''; badge.style.display = 'none'; mic.style.display = 'none'; rpBtn.style.display = 'none'; panel.hidden = true; pop.hidden = true; } }
   function closePop() { if (pop) pop.hidden = true; }
 
   function caretRect() {
@@ -330,7 +332,7 @@
 
     // badge + mic live together at the right end of the field (never over the text or placeholder)
     // empty box: only the mic is shown; the green badge appears once you start typing
-    if (extract(active).text.trim() === '' && !status.startsWith('warn:')) { badge.style.display = 'none'; panel.hidden = true; placeMic(box, 0); return; }
+    if (extract(active).text.trim() === '' && !status.startsWith('warn:')) { badge.style.display = 'none'; rpBtn.style.display = 'none'; panel.hidden = true; placeMic(box, 0); return; }
     const n = matches.length;
     let txt, cls = '', tip;
     if (status.startsWith('warn:')) { txt = '!'; cls = 'warn'; tip = status.slice(5); }
@@ -339,12 +341,17 @@
     else { txt = '✓'; tip = 'Looks good'; }
     badge.textContent = txt; badge.title = tip; badge.className = 'badge ' + cls; badge.style.display = 'flex';
     const bw = badge.offsetWidth, bh = badge.offsetHeight;
-    const mp = placeMic(box, bw);
+    // ✨ rephrase button sits left of the badge once there is something worth rephrasing
+    const showRp = extract(active).text.trim().length >= 8;
+    rpBtn.style.display = showRp ? 'flex' : 'none';
+    const rw = showRp ? rpBtn.offsetWidth + 6 : 0;
+    const mp = placeMic(box, bw + rw);
     let bx = mp.mx - bw - 6;                       // just left of the mic
     let by = mp.my + mp.mh / 2 - bh / 2;           // same line as the mic
     bx = Math.max(box.left + 4, Math.min(innerWidth - bw - 4, bx));
     by = Math.max(4, Math.min(innerHeight - bh - 4, by));
     badge.style.left = bx + 'px'; badge.style.top = by + 'px';
+    if (showRp) { rpBtn.style.left = Math.max(4, bx - rw) + 'px'; rpBtn.style.top = (by + bh / 2 - rpBtn.offsetHeight / 2) + 'px'; }
 
     if (!panel.hidden) {
       if (!n) panel.innerHTML = status.startsWith('warn:') ? `<div class="ok" style="color:#d97706">${esc(status.slice(5))}</div>` : status ? `<div class="ok" style="color:#6b7280">${esc(status)}</div>` : '<div class="ok">No issues found 🎉</div>';
@@ -507,6 +514,55 @@
     };
     voiceState = 'listening'; render();
     try { begin(); } catch (_) { voiceFail('Could not start the microphone'); }
+  }
+
+  // ---------- rephrase card (Gemini Nano runs inside the extension page rephrase.html) ----------
+  let rpWrap = null, rpFrame = null, rpTarget = null, rpText = '', rpRoom = 400;
+  function closeRephrase() {
+    if (!rpWrap) return;
+    rpWrap.remove(); rpWrap = rpFrame = null;
+    removeEventListener('message', onRpMsg); document.removeEventListener('mousedown', onRpOutside, true);
+  }
+  const onRpOutside = e => { if (rpWrap && !e.composedPath().includes(rpWrap) && !(host && e.composedPath().includes(host))) closeRephrase(); };
+  async function onRpMsg(e) {
+    if (!rpFrame || e.source !== rpFrame.contentWindow || !e.data || e.data.wa !== 'rp') return;
+    const m = e.data;
+    if (m.type === 'ready') rpFrame.contentWindow.postMessage({ wa: 'rp-text', text: rpText }, '*');
+    else if (m.type === 'size') rpFrame.style.height = Math.min(m.h + 2, rpRoom) + 'px'; // never taller than the space it opened in
+    else if (m.type === 'close') closeRephrase();
+    else if (m.type === 'use' && typeof m.text === 'string' && m.text.trim()) {
+      const el = rpTarget; closeRephrase();
+      if (!el || !el.isConnected) return;
+      el.focus(); await sleep(60);
+      active = el; applying = true;
+      const ok = await replaceRange(el, 0, extract(el).text.length, m.text.trim());
+      applying = false; matches = []; status = ok ? '' : 'warn:Could not replace the text - copy it from the card instead';
+      render(); schedule(500);
+    }
+  }
+  function openRephrase() {
+    if (!active) return;
+    closeRephrase();
+    rpTarget = active; rpText = extract(active).text.trim();
+    if (!rpText) return;
+    const W = 392, box = active.getBoundingClientRect();
+    rpWrap = document.createElement('div');
+    const left = Math.max(8, Math.min(innerWidth - W - 8, box.right - W));
+    const above = box.top > innerHeight - box.bottom; // open on the side with more room
+    rpRoom = Math.max(160, (above ? box.top : innerHeight - box.bottom) - 16);
+    rpWrap.style.cssText = `all:initial;position:fixed;z-index:2147483647;display:block;left:${left}px;` +
+      (above ? `bottom:${Math.max(8, innerHeight - box.top + 8)}px;` : `top:${Math.min(innerHeight - 120, box.bottom + 8)}px;`);
+    const sr = rpWrap.attachShadow({ mode: 'closed' });
+    const st = document.createElement('style');
+    st.textContent = `iframe{display:block;width:${W}px;height:200px;border:1px solid #d0d0d5;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.25);background:#fff;color-scheme:normal}` +
+      '@media (prefers-color-scheme:dark){iframe{border-color:#3a3a40;background:#1f1f23}}';
+    rpFrame = document.createElement('iframe');
+    rpFrame.allow = 'language-model'; // Chrome's Prompt API is off in iframes unless allowed
+    rpFrame.src = chrome.runtime.getURL('rephrase.html');
+    sr.append(st, rpFrame);
+    document.documentElement.appendChild(rpWrap);
+    addEventListener('message', onRpMsg);
+    document.addEventListener('mousedown', onRpOutside, true);
   }
 
   // ---------- events ----------

@@ -1,0 +1,43 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>
+/* same look as the settings panel / WP Image Grabber */
+*{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+[hidden]{display:none!important}
+html,body{margin:0;background:#fff}
+html{overflow-x:hidden;overflow-y:auto}
+.h{position:sticky;top:0;z-index:1}
+body{width:390px;color:#1c1c1e;font-size:13px}
+.h{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;border-bottom:1px solid #e6e6ea;background:#fff}
+.h b{font-size:14px}
+.v{font-weight:400;font-size:11px;color:#888;margin-left:4px}
+.x{border:0;background:none;font-size:18px;cursor:pointer;color:#666}
+.b{padding:12px 14px}
+.opt{border:1px solid #c8c8ce;border-radius:6px;padding:8px 10px;margin-bottom:8px;cursor:pointer}
+.opt:hover{border-color:#1a73e8}
+.opt label{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#555;margin-bottom:3px;cursor:pointer}
+.opt label span{color:#1a73e8;font-weight:600}
+.opt p{margin:0;font-size:13px;line-height:1.45;white-space:pre-wrap}
+.row{display:flex;gap:8px;margin-top:4px}
+button.btn{padding:8px 12px;border-radius:8px;border:1px solid #1a73e8;background:#1a73e8;color:#fff;font-size:13px;cursor:pointer}
+button.btn.sec{background:#fff;color:#1a73e8}
+button.btn:disabled{opacity:.45;cursor:default}
+.bar{height:6px;background:#e6e6ea;border-radius:3px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#1a73e8;transition:width .15s}
+.log{margin-top:10px;background:#f6f6f8;border-radius:6px;padding:6px 8px;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#333}
+@media (prefers-color-scheme:dark){
+  html,body,.h{background:#1f1f23;color:#eee}.h{border-color:#3a3a40}
+  .opt{border-color:#44444a}.opt label{color:#bbb}
+  .log{background:#2a2a2f;color:#ddd}.bar{background:#3a3a40}.x{color:#aaa}
+  button.btn.sec{background:#1f1f23}
+}
+</style></head><body>
+<div class="h"><b>✨ Rephrase <span class="v">Gemini Nano, on this Mac</span></b><button class="x" id="close" title="Close">×</button></div>
+<div class="b">
+  <div id="opts"></div>
+  <div class="row" id="dlRow" hidden><button class="btn" id="dl">Download Gemini Nano (one time)</button></div>
+  <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+  <div class="row" id="againRow" hidden><button class="btn sec" id="again">Try again</button></div>
+  <div class="log" id="log">Waiting for text…</div>
+</div>
+<script src="rephrase.js"></script>
+</body></html>
