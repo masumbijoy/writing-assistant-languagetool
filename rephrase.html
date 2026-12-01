@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>
+<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark"><style>
 /* same look as the settings panel / WP Image Grabber */
 *{box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 [hidden]{display:none!important}
@@ -21,13 +21,14 @@ body{width:390px;color:#1c1c1e;font-size:13px}
 button.btn{padding:8px 12px;border-radius:8px;border:1px solid #1a73e8;background:#1a73e8;color:#fff;font-size:13px;cursor:pointer}
 button.btn.sec{background:#fff;color:#1a73e8}
 button.btn:disabled{opacity:.45;cursor:default}
-.bar{height:6px;background:#e6e6ea;border-radius:3px;margin-top:10px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:#1a73e8;transition:width .15s}
+progress{display:block;width:100%;height:6px;margin-top:10px;border:0;border-radius:3px;overflow:hidden;appearance:none;background:#e6e6ea}
+progress::-webkit-progress-bar{background:#e6e6ea}
+progress::-webkit-progress-value{background:#1a73e8}
 .log{margin-top:10px;background:#f6f6f8;border-radius:6px;padding:6px 8px;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;color:#333}
 @media (prefers-color-scheme:dark){
   html,body,.h{background:#1f1f23;color:#eee}.h{border-color:#3a3a40}
   .opt{border-color:#44444a}.opt label{color:#bbb}
-  .log{background:#2a2a2f;color:#ddd}.bar{background:#3a3a40}.x{color:#aaa}
+  .log{background:#2a2a2f;color:#ddd}progress,progress::-webkit-progress-bar{background:#3a3a40}.x{color:#aaa}
   button.btn.sec{background:#1f1f23}
 }
 </style></head><body>
@@ -35,9 +36,9 @@ button.btn:disabled{opacity:.45;cursor:default}
 <div class="b">
   <div id="opts"></div>
   <div class="row" id="dlRow" hidden><button class="btn" id="dl">Download Gemini Nano (one time)</button></div>
-  <div class="bar" id="barWrap" hidden><i id="bar"></i></div>
+  <progress id="bar" max="1" value="0" aria-label="Gemini Nano download" hidden></progress>
   <div class="row" id="againRow" hidden><button class="btn sec" id="again">Try again</button></div>
-  <div class="log" id="log">Waiting for text…</div>
+  <div class="log" id="log" role="status" aria-live="polite" tabindex="-1">Waiting for text…</div>
 </div>
 <script src="rephrase.js"></script>
 </body></html>

@@ -39,20 +39,21 @@ async function getSession(fromClick) {
     initialPrompts: [{ role: 'system', content: SYSTEM }],
     monitor(m) {
       m.addEventListener('downloadprogress', e => {
-        $('barWrap').hidden = false; $('bar').style.width = Math.round(e.loaded * 100) + '%';
+        $('bar').hidden = false; $('bar').value = e.loaded;
         log('Downloading Gemini Nano… ' + Math.round(e.loaded * 100) + '% (only the first time)');
       });
     }
   };
   if (!fromClick) log('Starting Gemini Nano…');
   base = await LanguageModel.create(opts);
-  $('barWrap').hidden = true;
+  if (!$('bar').hidden) { $('bar').hidden = true; log('Gemini Nano is ready.'); }
   return base;
 }
 
 async function run(fromClick) {
   if (busy || !text) return;
-  busy = true; $('againRow').hidden = true; $('dlRow').hidden = true;
+  busy = true; $('againRow').hidden = true;
+  if (!$('dlRow').hidden) { $('dlRow').hidden = true; $('log').focus(); } // the focused button disappears: keep focus in the card
   let s = null;
   try {
     const b = await getSession(fromClick);
@@ -64,7 +65,7 @@ async function run(fromClick) {
     const result = JSON.parse(raw);
     for (const [key] of STYLES) result[key] = String(result[key] || '').trim().replace(/^"(.*)"$/s, '$1');
     show(result);
-    log('');
+    log('Click a version to use it. ⌘Z in the text box undoes it.');
   } catch (e) {
     log(e && e.name === 'NotAllowedError' ? 'Chrome needs a click to start Gemini Nano. Press the button below.'
       : e && e.name === 'QuotaExceededError' ? 'The message is too long to rephrase. Try a shorter part.'
@@ -77,13 +78,13 @@ async function run(fromClick) {
 }
 
 async function start() {
-  if (typeof LanguageModel === 'undefined') {
-    return log("Chrome's built-in AI is not turned on in this Chrome.\n" +
-      'Open chrome://flags, enable "Prompt API for Gemini Nano", restart Chrome, then try again.');
+  if (!('LanguageModel' in self)) {
+    return log("This Chrome has no built-in AI (Gemini Nano). Update to Chrome 148 or newer; " +
+      'if it is still missing, check chrome://on-device-internals.');
   }
   let a;
   try { a = await LanguageModel.availability(LANG); } catch (_) { a = 'unavailable'; }
-  if (a === 'unavailable') return log("Gemini Nano can't run in this Chrome or on this device.");
+  if (a === 'unavailable') return log("Gemini Nano can't run on this device (it needs about 22 GB free disk space and 16 GB memory).");
   if (a === 'available') return run(false);
   // downloadable / downloading: Chrome only starts the download from a click inside this card
   $('dlRow').hidden = false;
@@ -100,5 +101,6 @@ addEventListener('message', e => {
   text = String(e.data.text || '').trim().slice(0, 4000);
   start();
 });
+addEventListener('pagehide', () => { try { base && base.destroy(); } catch (_) {} }); // free memory when the card closes
 new ResizeObserver(() => post({ type: 'size', h: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
 post({ type: 'ready' });

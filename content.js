@@ -535,7 +535,13 @@
       if (!el || !el.isConnected) return;
       el.focus(); await sleep(60);
       active = el; applying = true;
-      const ok = await replaceRange(el, 0, extract(el).text.length, m.text.trim());
+      const rep = m.text.trim();
+      let ok = false;
+      if (isPlain(el)) { // select all + insertText goes on the browser's undo stack, so ⌘Z brings the draft back
+        el.select();
+        ok = document.execCommand('insertText', false, rep) && el.value === rep;
+      }
+      if (!ok) ok = await replaceRange(el, 0, extract(el).text.length, rep); // rich editors: already undoable
       applying = false; matches = []; status = ok ? '' : 'warn:Could not replace the text - copy it from the card instead';
       render(); schedule(500);
     }
