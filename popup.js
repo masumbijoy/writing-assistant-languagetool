@@ -17,6 +17,8 @@ chrome.storage.sync.get(null, s => {
 for (const k of ['enabled', 'tone', 'picky', 'autoFix']) $(k).addEventListener('change', () => chrome.storage.sync.set({ [k]: $(k).checked }));
 $('language').addEventListener('change', () => chrome.storage.sync.set({ language: $('language').value }));
 $('voiceLang').addEventListener('change', () => chrome.storage.sync.set({ voiceLang: $('voiceLang').value }));
+chrome.storage.sync.get({ rpStyle: 'all' }, s => { $('rpStyle').value = s.rpStyle; });
+$('rpStyle').addEventListener('change', () => chrome.storage.sync.set({ rpStyle: $('rpStyle').value }));
 
 // per-site switch (activeTab gives the current tab's URL only while the popup is open)
 chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {

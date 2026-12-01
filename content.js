@@ -275,6 +275,7 @@
     layer = root.getElementById('layer'); badge = root.getElementById('b'); panel = root.getElementById('p'); pop = root.getElementById('pop');
     mic = root.getElementById('mic'); rpBtn = root.getElementById('rp');
     rpBtn.addEventListener('click', () => openRephrase());
+    rpBtn.addEventListener('mouseenter', () => warmRephrase());
     mic.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="#fff"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>';
     mic.addEventListener('click', () => toggleMic());
     for (const el of [badge, panel, pop, mic, rpBtn]) el.addEventListener('mousedown', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
@@ -517,20 +518,53 @@
   }
 
   // ---------- rephrase card (Gemini Nano runs inside the extension page rephrase.html) ----------
-  let rpWrap = null, rpFrame = null, rpTarget = null, rpText = '', rpRoom = 400;
-  function closeRephrase() {
+  // Speed: the card page (and the model) loads when the mouse reaches ✨, and stays loaded, hidden,
+  // for 2 minutes after the card closes, so opening it again is instant. Then it is removed to free memory.
+  const RP_KEEP = 120000, RP_W = 392;
+  let rpWrap = null, rpFrame = null, rpTarget = null, rpText = '', rpRoom = 400, rpReady = false, rpShown = false, rpKill = 0;
+  const rpPost = m => { if (rpFrame && rpReady) rpFrame.contentWindow.postMessage(m, '*'); };
+  function destroyRephrase() {
+    clearTimeout(rpKill);
     if (!rpWrap) return;
-    rpWrap.remove(); rpWrap = rpFrame = null;
+    rpWrap.remove(); rpWrap = rpFrame = null; rpReady = rpShown = false;
     removeEventListener('message', onRpMsg); document.removeEventListener('mousedown', onRpOutside, true);
   }
-  const onRpOutside = e => { if (rpWrap && !e.composedPath().includes(rpWrap) && !(host && e.composedPath().includes(host))) closeRephrase(); };
+  const keepWarm = () => { clearTimeout(rpKill); rpKill = setTimeout(destroyRephrase, RP_KEEP); };
+  function ensureRephrase() { // create the card hidden; it starts loading Gemini Nano right away
+    if (rpWrap) return;
+    rpWrap = document.createElement('div');
+    rpWrap.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:block;left:-10000px;top:0;visibility:hidden;pointer-events:none;';
+    const sr = rpWrap.attachShadow({ mode: 'closed' });
+    const st = document.createElement('style');
+    st.textContent = `iframe{display:block;width:${RP_W}px;height:200px;border:1px solid #d0d0d5;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.25);background:#fff;color-scheme:normal}` +
+      '@media (prefers-color-scheme:dark){iframe{border-color:#3a3a40;background:#1f1f23}}';
+    rpFrame = document.createElement('iframe');
+    rpFrame.allow = 'language-model'; // Chrome's Prompt API is off in iframes unless allowed
+    rpFrame.src = chrome.runtime.getURL('rephrase.html');
+    sr.append(st, rpFrame);
+    document.documentElement.appendChild(rpWrap);
+    addEventListener('message', onRpMsg);
+  }
+  function warmRephrase() { // mouse on ✨: get the model ready before the click
+    if (rpShown) return;
+    ensureRephrase(); keepWarm(); rpPost({ wa: 'rp-warm' });
+  }
+  function closeRephrase() { // hide, stop writing, keep the model loaded for a while
+    if (!rpWrap || !rpShown) return;
+    rpShown = false;
+    rpWrap.style.cssText = 'all:initial;position:fixed;z-index:2147483647;display:block;left:-10000px;top:0;visibility:hidden;pointer-events:none;';
+    document.removeEventListener('mousedown', onRpOutside, true);
+    rpPost({ wa: 'rp-hide' });
+    keepWarm();
+  }
+  const onRpOutside = e => { if (rpShown && !e.composedPath().includes(rpWrap) && !(host && e.composedPath().includes(host))) closeRephrase(); };
   async function onRpMsg(e) {
     if (!rpFrame || e.source !== rpFrame.contentWindow || !e.data || e.data.wa !== 'rp') return;
     const m = e.data;
-    if (m.type === 'ready') rpFrame.contentWindow.postMessage({ wa: 'rp-text', text: rpText }, '*');
+    if (m.type === 'ready') { rpReady = true; rpPost(rpShown ? { wa: 'rp-text', text: rpText } : { wa: 'rp-warm' }); }
     else if (m.type === 'size') rpFrame.style.height = Math.min(m.h + 2, rpRoom) + 'px'; // never taller than the space it opened in
     else if (m.type === 'close') closeRephrase();
-    else if (m.type === 'use' && typeof m.text === 'string' && m.text.trim()) {
+    else if (m.type === 'use' && rpShown && typeof m.text === 'string' && m.text.trim()) {
       const el = rpTarget; closeRephrase();
       if (!el || !el.isConnected) return;
       el.focus(); await sleep(60);
@@ -548,27 +582,19 @@
   }
   function openRephrase() {
     if (!active) return;
-    closeRephrase();
+    if (rpShown) closeRephrase();
     rpTarget = active; rpText = extract(active).text.trim();
     if (!rpText) return;
-    const W = 392, box = active.getBoundingClientRect();
-    rpWrap = document.createElement('div');
-    const left = Math.max(8, Math.min(innerWidth - W - 8, box.right - W));
+    ensureRephrase(); clearTimeout(rpKill);
+    const box = active.getBoundingClientRect();
+    const left = Math.max(8, Math.min(innerWidth - RP_W - 8, box.right - RP_W));
     const above = box.top > innerHeight - box.bottom; // open on the side with more room
     rpRoom = Math.max(160, (above ? box.top : innerHeight - box.bottom) - 16);
     rpWrap.style.cssText = `all:initial;position:fixed;z-index:2147483647;display:block;left:${left}px;` +
       (above ? `bottom:${Math.max(8, innerHeight - box.top + 8)}px;` : `top:${Math.min(innerHeight - 120, box.bottom + 8)}px;`);
-    const sr = rpWrap.attachShadow({ mode: 'closed' });
-    const st = document.createElement('style');
-    st.textContent = `iframe{display:block;width:${W}px;height:200px;border:1px solid #d0d0d5;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.25);background:#fff;color-scheme:normal}` +
-      '@media (prefers-color-scheme:dark){iframe{border-color:#3a3a40;background:#1f1f23}}';
-    rpFrame = document.createElement('iframe');
-    rpFrame.allow = 'language-model'; // Chrome's Prompt API is off in iframes unless allowed
-    rpFrame.src = chrome.runtime.getURL('rephrase.html');
-    sr.append(st, rpFrame);
-    document.documentElement.appendChild(rpWrap);
-    addEventListener('message', onRpMsg);
+    rpShown = true;
     document.addEventListener('mousedown', onRpOutside, true);
+    rpPost({ wa: 'rp-text', text: rpText }); // if the page is still loading, 'ready' sends it
   }
 
   // ---------- events ----------
