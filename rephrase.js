@@ -17,39 +17,106 @@ const STYLES = [
   ['polished', 'Polished, same wording', "in the writer's own wording, only polished and corrected"]
 ];
 
-let text = '', base = null, busy = false, stopper = null, styles = STYLES;
+let text = '', base = null, busy = false, stopper = null, first = 'polite', rows = [], queue = Promise.resolve();
 let needsDownload = false; // true only when availability() said the model is not on this computer yet
 
-// which versions to write (setting "Rephrase gives" in the panel): all 3, or one style for speed
-function loadStyles() {
+// setting "Rephrase writes first" in the panel: one favourite style (the others wait for a click), or 'all'
+function loadFirst() {
   return new Promise(res => {
-    try {
-      chrome.storage.sync.get({ rpStyle: 'all' }, s => {
-        styles = s.rpStyle === 'all' ? STYLES : STYLES.filter(([k]) => k === s.rpStyle);
-        if (!styles.length) styles = STYLES;
-        res();
-      });
-    } catch (_) { res(); }
+    try { chrome.storage.sync.get({ rpStyle: 'polite' }, s => { first = s.rpStyle || 'polite'; res(); }); } catch (_) { res(); }
   });
 }
 
 const clean = t => t.trim().replace(/^(here('| i)s|sure)[^:\n]*:\s*/i, '').replace(/^["“](.*)["”]$/s, '$1').trim();
 
-function makeOption(title) {
+// one row per style; state: idle (click to write) → writing → done (click to use) / failed (click to retry)
+function makeRow([key, title, how]) {
   const div = document.createElement('div'); div.className = 'opt';
   const label = document.createElement('label'); label.textContent = title;
-  const use = document.createElement('span'); use.textContent = '…'; label.append(use);
-  const p = document.createElement('p'); p.textContent = '';
+  const act = document.createElement('span'); label.append(act);
+  const p = document.createElement('p');
   div.append(label, p);
-  $('opts').append(div);
-  return {
-    write: t => { p.textContent = t; },
-    done: t => {
-      p.textContent = t; use.textContent = 'Use';
-      div.addEventListener('click', () => post({ type: 'use', text: t }));
-    },
-    fail: () => { use.textContent = ''; p.textContent = '(could not write this version)'; }
+  const row = { key, title, how, state: 'idle', result: '', gen: 0 };
+  row.set = (state, t) => {
+    row.state = state;
+    div.classList.toggle('idle', state === 'idle' || state === 'failed');
+    act.textContent = { idle: 'Write', writing: '…', done: 'Use', failed: 'Retry' }[state];
+    p.textContent = state === 'idle' ? 'Click to write this version' : state === 'failed' ? 'Could not write this version' : t;
   };
+  div.addEventListener('click', () => {
+    if (row.state === 'done') post({ type: 'use', text: row.result });
+    else if (row.state === 'idle' || row.state === 'failed') write(row);
+  });
+  row.set('idle');
+  $('opts').append(div);
+  return row;
+}
+
+// writes run one at a time (the model handles one prompt at a time anyway), streaming into the row
+function write(row) {
+  if (row.state === 'writing') return queue;
+  row.set('writing', '');
+  const signal = stopper.signal, gen = ++row.gen;
+  const mine = () => row.gen === gen; // a newer write of this row (Try again) wins
+  queue = queue.then(async () => {
+    if (signal.aborted || !mine()) { if (mine()) row.set('idle'); return; }
+    busy = true; $('opts').setAttribute('aria-busy', 'true'); $('againRow').hidden = true;
+    let s = null;
+    try {
+      const b = await getSession(false);
+      log('Writing "' + row.title + '"…');
+      s = await b.clone(); // fresh context per version: no leftovers from other versions or earlier tries
+      let out = '';
+      const ask = 'Rewrite this message so it is ' + row.how + '.\n\nMessage:\n"""\n' + text + '\n"""';
+      for await (const chunk of s.promptStreaming(ask, { signal })) {
+        out += chunk; if (mine()) row.set('writing', out);
+      }
+      if (!mine()) return;
+      row.result = clean(out);
+      row.result ? row.set('done', row.result) : row.set('failed');
+      log('Click a version to use it, or "Write" for another style. ⌘Z in the text box undoes it.');
+    } catch (e) {
+      if (!mine()) { /* replaced by a newer write */ }
+      else if (e && e.name === 'AbortError') row.set('idle');
+      else {
+        row.set('failed');
+        log(e && e.name === 'QuotaExceededError' ? 'The message is too long to rephrase. Try a shorter part.'
+          : 'Could not rephrase: ' + ((e && e.message) || e));
+      }
+    } finally {
+      try { s && s.destroy(); } catch (_) {}
+      $('opts').setAttribute('aria-busy', 'false');
+      busy = false; $('againRow').hidden = !rows.some(r => r.state === 'done');
+    }
+  });
+  return queue;
+}
+
+async function run(fromClick) {
+  if (!text) return;
+  if (!$('dlRow').hidden) { $('dlRow').hidden = true; $('log').focus(); } // the focused button disappears: keep focus in the card
+  if (stopper) stopper.abort();
+  stopper = new AbortController();
+  try {
+    await getSession(fromClick); // loads (or downloads, after the button click) before rows appear
+  } catch (e) {
+    log(e && e.name === 'NotAllowedError' ? 'Chrome needs a click to start Gemini Nano. Press the button below.'
+      : 'Could not start Gemini Nano: ' + ((e && e.message) || e));
+    if (e && e.name === 'NotAllowedError') $('dlRow').hidden = false;
+    return;
+  }
+  await loadFirst();
+  $('opts').replaceChildren(); $('againRow').hidden = true;
+  rows = STYLES.map(makeRow);
+  for (const r of rows) if (first === 'all' || r.key === first) write(r);
+  if (!rows.some(r => r.state === 'writing')) write(rows[0]); // unknown setting: write the first style
+}
+
+// "Try again": new wording for every version already written (the others stay "Write")
+function again() {
+  if (stopper) stopper.abort();
+  stopper = new AbortController();
+  for (const r of rows) if (r.state === 'done' || r.state === 'failed') { r.set('idle'); write(r); }
 }
 
 async function getSession(fromClick) {
@@ -71,49 +138,6 @@ async function getSession(fromClick) {
   base = await LanguageModel.create(opts);
   if (!$('bar').hidden) { $('bar').hidden = true; log('Gemini Nano is ready.'); }
   return base;
-}
-
-async function run(fromClick) {
-  if (busy || !text) return;
-  busy = true; $('againRow').hidden = true;
-  if (!$('dlRow').hidden) { $('dlRow').hidden = true; $('log').focus(); } // the focused button disappears: keep focus in the card
-  $('opts').replaceChildren(); $('opts').setAttribute('aria-busy', 'true');
-  stopper = new AbortController();
-  const signal = stopper.signal;
-  try {
-    const b = await getSession(fromClick);
-    await loadStyles();
-    log(styles.length > 1 ? 'Writing ' + styles.length + ' versions…' : 'Writing…');
-    for (const [, title, how] of styles) {
-      if (signal.aborted) break;
-      const opt = makeOption(title);
-      let s = null;
-      try {
-        s = await b.clone(); // fresh context per version: no leftovers from other versions or earlier tries
-        let out = '';
-        for await (const chunk of s.promptStreaming(`Rewrite this message so it is ${how}.\n\nMessage:\n"""\n${text}\n"""`, { signal })) {
-          out += chunk; opt.write(out);
-        }
-        const final = clean(out);
-        final ? opt.done(final) : opt.fail();
-      } catch (e) {
-        if (e && e.name === 'AbortError') break;
-        if (e && (e.name === 'NotAllowedError' || e.name === 'QuotaExceededError')) throw e;
-        opt.fail();
-      } finally {
-        try { s && s.destroy(); } catch (_) {}
-      }
-    }
-    if (!signal.aborted) log('Click a version to use it. ⌘Z in the text box undoes it.');
-  } catch (e) {
-    log(e && e.name === 'NotAllowedError' ? 'Chrome needs a click to start Gemini Nano. Press the button below.'
-      : e && e.name === 'QuotaExceededError' ? 'The message is too long to rephrase. Try a shorter part.'
-      : 'Could not rephrase: ' + ((e && e.message) || e));
-    if (e && e.name === 'NotAllowedError') $('dlRow').hidden = false;
-  } finally {
-    $('opts').setAttribute('aria-busy', 'false');
-    busy = false; $('againRow').hidden = !$('opts').children.length || signal.aborted;
-  }
 }
 
 async function availability() {
@@ -143,7 +167,7 @@ async function warm() {
 }
 
 $('dl').addEventListener('click', () => run(true));
-$('again').addEventListener('click', () => run(false));
+$('again').addEventListener('click', again);
 $('close').addEventListener('click', () => post({ type: 'close' }));
 addEventListener('keydown', e => { if (e.key === 'Escape') post({ type: 'close' }); });
 addEventListener('message', e => {
@@ -154,8 +178,8 @@ addEventListener('message', e => {
     if (stopper) stopper.abort();
     text = String(e.data.text || '').trim().slice(0, 4000);
     $('opts').replaceChildren(); $('againRow').hidden = true; log('');
-    const go = () => (busy ? setTimeout(go, 50) : start()); // let a stopped run finish first
-    go();
+    rows = [];
+    queue.then(start); // let a stopped write finish first
   }
 });
 addEventListener('pagehide', () => { try { base && base.destroy(); } catch (_) {} }); // free memory when the card is removed
