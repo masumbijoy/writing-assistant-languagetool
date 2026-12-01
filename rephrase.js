@@ -20,7 +20,7 @@ const STYLES = [
 let text = '', base = null, busy = false, stopper = null, first = 'polite', rows = [], queue = Promise.resolve();
 let needsDownload = false; // true only when availability() said the model is not on this computer yet
 
-// setting "Rephrase writes first" in the panel: one favourite style (the others wait for a click), or 'all'
+// setting "Rephrase writes first" in the panel: the favourite is written first, then the others follow automatically
 function loadFirst() {
   return new Promise(res => {
     try { chrome.storage.sync.get({ rpStyle: 'polite' }, s => { first = s.rpStyle || 'polite'; res(); }); } catch (_) { res(); }
@@ -39,9 +39,10 @@ function makeRow([key, title, how]) {
   const row = { key, title, how, state: 'idle', result: '', gen: 0 };
   row.set = (state, t) => {
     row.state = state;
-    div.classList.toggle('idle', state === 'idle' || state === 'failed');
-    act.textContent = { idle: 'Write', writing: '…', done: 'Use', failed: 'Retry' }[state];
-    p.textContent = state === 'idle' ? 'Click to write this version' : state === 'failed' ? 'Could not write this version' : t;
+    div.classList.toggle('idle', state === 'idle' || state === 'failed' || state === 'queued');
+    act.textContent = { idle: 'Write', queued: '…', writing: '…', done: 'Use', failed: 'Retry' }[state];
+    p.textContent = state === 'idle' ? 'Click to write this version' : state === 'queued' ? 'Waiting…'
+      : state === 'failed' ? 'Could not write this version' : t;
   };
   div.addEventListener('click', () => {
     if (row.state === 'done') post({ type: 'use', text: row.result });
@@ -54,12 +55,13 @@ function makeRow([key, title, how]) {
 
 // writes run one at a time (the model handles one prompt at a time anyway), streaming into the row
 function write(row) {
-  if (row.state === 'writing') return queue;
-  row.set('writing', '');
+  if (row.state === 'writing' || row.state === 'queued') return queue;
+  row.set('queued');
   const signal = stopper.signal, gen = ++row.gen;
   const mine = () => row.gen === gen; // a newer write of this row (Try again) wins
   queue = queue.then(async () => {
     if (signal.aborted || !mine()) { if (mine()) row.set('idle'); return; }
+    row.set('writing', '');
     busy = true; $('opts').setAttribute('aria-busy', 'true'); $('againRow').hidden = true;
     let s = null;
     try {
@@ -74,7 +76,7 @@ function write(row) {
       if (!mine()) return;
       row.result = clean(out);
       row.result ? row.set('done', row.result) : row.set('failed');
-      log('Click a version to use it, or "Write" for another style. ⌘Z in the text box undoes it.');
+      log(rows.some(r => r.state === 'queued') ? 'Click a version to use it while the others are written.' : 'Click a version to use it. ⌘Z in the text box undoes it.');
     } catch (e) {
       if (!mine()) { /* replaced by a newer write */ }
       else if (e && e.name === 'AbortError') row.set('idle');
@@ -108,8 +110,9 @@ async function run(fromClick) {
   await loadFirst();
   $('opts').replaceChildren(); $('againRow').hidden = true;
   rows = STYLES.map(makeRow);
-  for (const r of rows) if (first === 'all' || r.key === first) write(r);
-  if (!rows.some(r => r.state === 'writing')) write(rows[0]); // unknown setting: write the first style
+  // favourite first, then the others one after another, no click needed
+  const fav = rows.find(r => r.key === first) || rows[0];
+  for (const r of [fav, ...rows.filter(r => r !== fav)]) write(r);
 }
 
 // "Try again": new wording for every version already written (the others stay "Write")
