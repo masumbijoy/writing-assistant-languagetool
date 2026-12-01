@@ -18,6 +18,10 @@ const PHRASES = [
   ['a lot of', 'many', 'More concise and formal'], ['lots of', 'many', 'More concise and formal'],
   ['stuff', 'items', 'Vague: more specific wording is more professional'],
   ['get back to me', 'respond', 'More formal wording'], ['asap please', 'at your earliest convenience', 'More polite'],
+  // "based in" mix-ups that LanguageTool misses
+  ['do you base', 'are you based', 'Grammar: "are you based in"'], ['are you base', 'are you based', 'Grammar: "are you based in"'],
+  ['is it base', 'is it based', 'Grammar: "based in"'], ['i am base', 'I am based', 'Grammar: "I am based in"'],
+  ['we are base', 'we are based', 'Grammar: "we are based in"'], ['they are base', 'they are based', 'Grammar: "based in"'],
   // politeness
   ['give me', 'could you please provide me with', 'More polite request'],
   ['send me', 'could you please send me', 'More polite request'],
@@ -69,6 +73,11 @@ function toneMatches(text) {
   IMPERATIVE_RE.lastIndex = 0;
   while ((m = IMPERATIVE_RE.exec(text))) {
     const verb = m[2], offset = m.index + m[1].length;
+    // questions are not commands: "Do you deliver…?", "Call me when you are free?" must not get "Please"
+    const after = text.slice(offset + verb.length);
+    if (/^\s+(you|we|they|i|he|she|it|u)\b/i.test(after)) continue;
+    const end = after.search(/[.!?\n]/);
+    if (end >= 0 && after[end] === '?') continue;
     const t = { offset, length: verb.length, message: 'Add "please" to sound more polite', issueType: 'style',
       replacements: [(/^\p{Lu}/u.test(verb) ? 'Please ' : 'please ') + verb.toLowerCase()] };
     if (!phrases.some(p => p.offset < offset + verb.length && offset < p.offset + p.length)) out.push(t); // a fuller phrase rule wins
