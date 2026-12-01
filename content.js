@@ -341,17 +341,17 @@
     else { txt = '✓'; tip = 'Looks good'; }
     badge.textContent = txt; badge.title = tip; badge.className = 'badge ' + cls; badge.style.display = 'flex';
     const bw = badge.offsetWidth, bh = badge.offsetHeight;
-    // ✨ rephrase button sits left of the badge once there is something worth rephrasing
+    // ✨ rephrase button sits between the badge and the mic once there is something worth rephrasing
     const showRp = extract(active).text.trim().length >= 8;
     rpBtn.style.display = showRp ? 'flex' : 'none';
     const rw = showRp ? rpBtn.offsetWidth + 6 : 0;
     const mp = placeMic(box, bw + rw);
-    let bx = mp.mx - bw - 6;                       // just left of the mic
+    let bx = mp.mx - rw - bw - 6;                  // order left to right: ✓ badge, ✨ rephrase, mic
     let by = mp.my + mp.mh / 2 - bh / 2;           // same line as the mic
     bx = Math.max(box.left + 4, Math.min(innerWidth - bw - 4, bx));
     by = Math.max(4, Math.min(innerHeight - bh - 4, by));
     badge.style.left = bx + 'px'; badge.style.top = by + 'px';
-    if (showRp) { rpBtn.style.left = Math.max(4, bx - rw) + 'px'; rpBtn.style.top = (by + bh / 2 - rpBtn.offsetHeight / 2) + 'px'; }
+    if (showRp) { rpBtn.style.left = Math.max(4, mp.mx - rw) + 'px'; rpBtn.style.top = (by + bh / 2 - rpBtn.offsetHeight / 2) + 'px'; }
 
     if (!panel.hidden) {
       if (!n) panel.innerHTML = status.startsWith('warn:') ? `<div class="ok" style="color:#d97706">${esc(status.slice(5))}</div>` : status ? `<div class="ok" style="color:#6b7280">${esc(status)}</div>` : '<div class="ok">No issues found 🎉</div>';
